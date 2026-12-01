@@ -106,6 +106,14 @@ Try again.
   cancelled for 10 s, as Chrome offers to do.
 - **Dropdowns** (`<select>`) open as a list under the field. ↑ and ↓ move, Enter picks, Esc leaves
   the field as it was.
+- **Copy buttons** on a page (GitHub's next to the clone URL, a code block's) copy to the Mac's
+  clipboard, as does any copy the page makes itself. Only within 5 s of a click or a key you gave
+  that page: a page can't write your clipboard on its own.
+- **Right-click** on the page opens a menu at the pointer, unless the page shows its own. On a link:
+  `Open link` (in this Web tab), `Open link in Chrome` and `Copy link address`. On an image:
+  `Copy image address`. With text selected, `Copy`. In a text field, `Paste`, and `Cut` when it
+  has text selected. Then, always, `Back`, `Forward` and `Reload`. ↑ and ↓ move, Enter or a click
+  picks, Esc closes it.
 - **File inputs** open the macOS file picker.
 - **Login popups** (Sign in with Google, GitHub, and so on) show in place of the page, with a "Login
   window" strip and a "Close window" button at the bottom. The page comes back when the popup closes.
@@ -166,7 +174,7 @@ workspace, so with it the Web panel opens and closes per workspace, not per tab.
   path, and the process on the other end must be Herdr's. The secret is in a mode 600 file.
 - Chrome is driven through a pipe. There is no `--remote-debugging-port`, and the daemon's Node
   inspector stays shut.
-- Cookie values are never logged.
+- Cookie values and copied text are never logged.
 - The page's frames are image files in the mod's `.frames/` folder (mode 600), at most 16 per page.
   The folder is emptied when the daemon starts and when it stops.
 - The headless Chrome holds your logins. Treat it like your browser.
@@ -193,11 +201,15 @@ workspace, so with it the Web panel opens and closes per workspace, not per tab.
 - Passkeys and security keys don't work in the panel (see above).
 - Service workers still report `HeadlessChrome` as their user agent.
 - `<select>` lists and file pickers inside cross-site iframes don't open.
+- Inside cross-site iframes and login popups, copy buttons don't reach the Mac's clipboard and a
+  right-click opens no menu, as `<select>` lists there don't open.
+- A page's own paste button reads the Web's clipboard, which holds only what pages copied in the
+  Web, not the Mac's. Cmd+V and the menu's `Paste` paste the Mac's.
 - Moving Herdr to a screen with another scale, or changing Herdr's zoom, restarts the browser and
   reloads the pages.
 - A login popup is not slowed down while it is open, even with the panel hidden.
-- There are no browser tabs, context menu, extensions, DevTools, printing, camera or microphone, and
-  no saved passwords: only cookies come from Chrome.
+- There are no browser tabs, extensions, DevTools, printing, camera or microphone, and no saved
+  passwords: only cookies come from Chrome.
 
 ## Uninstall
 

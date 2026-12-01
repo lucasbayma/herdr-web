@@ -64,6 +64,16 @@ The mod is one block, `web`, in the side panel's stack. Top to bottom, at full w
   inside the page area. `popover` background, `p 4`, 12.5 px. Rows 26 px (`px 6`, `gap 6`, radius 5):
   the keyboard's row on `selected`, disabled options `dim` at opacity 0.5, the selected option with
   `✓` (11 px, `accent`) in a 14 px column.
+- **Right-click menu** (a Herdr popup) at the pointer, 200 px wide, height rows × 26 + separators ×
+  9 + 8: placed as a dropdown list is for a zero-size rect at the press, so under the pointer, above
+  it when it doesn't fit below but fits above, kept inside the page area. `popover` background,
+  `p 4`, 12.5 px. Rows 26 px (`px 8`, radius 5): the keyboard's row on `selected` (none until ↑ or
+  ↓), `hover` on enabled rows, disabled rows `dim` at opacity 0.5; a separator is a 1 px `border`
+  line (`mx 6`, `my 4`). The rows, in order, each only when it applies: `Open link`,
+  `Open link in Chrome`, `Copy link address` on a link; `Copy image address` on an image; `Cut` in a
+  text field with text selected, `Copy` with text selected, `Paste` in a text field; then, after a
+  separator when any came before, `Back` (disabled without history behind), `Forward` (disabled
+  without history ahead) and `Reload`.
 
 Root: a column with the theme's `background`, `foreground` text, 13 px.
 
@@ -120,6 +130,19 @@ The Web shows no agent status. Everything here is about the shown Herdr tab's pa
 - **Dropdowns.** A click on a plain `<select>` opens the list right after the press. ↑ and ↓ move
   over enabled options, Enter or a click picks (picking the selected one changes nothing), Esc
   closes without a change. The page gets `input` and `change` events.
+- **Copy buttons.** What a page copies itself reaches the Mac's clipboard: the text of
+  `navigator.clipboard.writeText`, the first `text/plain` item of `navigator.clipboard.write`, and a
+  trusted `copy` or `cut` event (`execCommand("copy")`): the page's own data when it prevented the
+  default, else the selection. Only for the page on screen, within 5 s of a press or a key down the
+  panel sent it; otherwise it stays only in the Web's own clipboard, which is what a page's own
+  paste button reads. Script-made copy events count for nothing.
+- **Right-click.** A right press on the page that the page leaves to the browser (its
+  `contextmenu` is not prevented) opens the menu within 1 s of the press. `Open link` loads the link
+  in this tab's page; `Open link in Chrome` opens it with `open -a "Google Chrome" <url>`;
+  `Copy link address` and `Copy image address` copy the address; `Cut`, `Copy` and `Paste` do what
+  Cmd+X, Cmd+C and Cmd+V do; `Back`, `Forward` and `Reload` do what the bar's buttons do. ↑ and ↓
+  move over enabled rows, Enter or a click picks, Esc closes. A newer menu or a dropdown list
+  replaces it, and the reverse.
 - **File inputs.** The macOS file picker (Herdr's `pickFiles`, multiple when the input allows);
   Cancel leaves the input as it was.
 - **Login popups.** A window the page opens with `window.open` that keeps its opener shows in place
@@ -165,11 +188,13 @@ The ids `panel`, `panel-body` and `web` are fixed in the code.
   a circle r 9 at the center, a horizontal line `M3 12h18`, and a lens-shaped meridian
   `M12 3c2.5 2.5 3.8 5.5 3.8 9s-1.3 6.5-3.8 9c-2.5-2.5-3.8-5.5-3.8-9S9.5 5.5 12 3z`.
 - `main.js`: the view. One copy with no props is the panel. Copies opened as overlays get
-  `props().role`: `"dialog"` (props `tab, type, message, defaultPrompt, token`) or `"select"`
-  (props `tab, token, options:[{label, disabled}], selected`); they only draw and answer
-  (`ui/overlays.js`), with no daemon and no loops. The panel runs four loops: daemon events,
-  the send pump, `nextCommand()`, and a 1 s timer (window visible and active, closed tabs, overlay
-  answers, keyboard focus).
+  `props().role`: `"dialog"` (props `tab, type, message, defaultPrompt, token`), `"select"`
+  (props `tab, token, options:[{label, disabled}], selected`) or `"menu"` (props `tab, token,
+  items:[{label, disabled} | {separator: true}]`); they only draw and answer (`ui/overlays.js`),
+  with no daemon and no loops. The panel writes a page's copy to the clipboard and runs a menu
+  pick's row itself (`cx.write_to_clipboard`, `cx.read_from_clipboard`). The panel runs four
+  loops: daemon events, the send pump, `nextCommand()`, and a 1 s timer (window visible and active,
+  closed tabs, overlay answers, keyboard focus).
 - `link.js`: `handleLink(click)`. Reads `config.json` (`readTextFile`), decides with
   `lib/route.js`, then `setShared("web.nav", {seq: Date.now(), tab, url})`,
   `run("layout.select", {stack: "panel-body", child: "web"})`, `run("layout.show", {id: "panel"})`,
@@ -180,9 +205,10 @@ The ids `panel`, `panel-body` and `web` are fixed in the code.
   `hello`, requests with ids and a 30 s timeout, fire-and-forget input), `runtime.js` (wires
   `exec` and `cx.timer`), `input.js` (pointer, wheel and keys to ops, one move and one wheel in
   flight, wheel deltas summed meanwhile), `keys.js` (key translation; which keys Herdr keeps),
-  `reply.js` (dialogs, select lists, file picks and their answers), `scroll.js` (optimistic scroll),
-  `layers.js`, `extras.js`, `address.js`, `profile.js`, `rules.js`, `route.js`, `tabs.js`,
-  `view-state.js`, `width.js`.
+  `reply.js` (dialogs, select lists, the right-click menu, file picks and their answers),
+  `menu.js` (the menu's rows and what each does), `clip.js` (whether a page's copy reaches the
+  clipboard), `scroll.js` (optimistic scroll), `layers.js`, `extras.js`, `address.js`,
+  `profile.js`, `rules.js`, `route.js`, `tabs.js`, `view-state.js`, `width.js`.
 - `ui/`: `bar.js`, `page.js`, `empty.js`, `strip.js`, `overlays.js`, and `copy.js` with every
   string the person sees (listed under What you see and How it behaves).
 - `daemon/`: the Node daemon (below).
@@ -196,8 +222,8 @@ and `appHome`. Elements: `View`, `div`, `image` from `gpui-kit`; `v_flex`, `h_fl
 `layout.resize {id: "panel", weight: 3}` and `{id: "panel", px}`.
 
 **Herdr state**: shared `web.nav` `{seq, tab, url}`; `web.profile` (the chosen profile dir);
-`web.reply` `{seq, kind: "dialog"|"select", tab, token, accept?, text?, index?}` (written by the
-overlay copies, taken once per seq by the panel); `web.refresh` `{seq}` (the menu's refresh). The
+`web.reply` `{seq, kind: "dialog"|"select"|"menu", tab, token, accept?, text?, index?}` (written by
+the overlay copies, taken once per seq by the panel); `web.refresh` `{seq}` (the menu's refresh). The
 panel's `localStorage`: `navSeq`, `tabs` (`{[tab]: {url, title, at}}`), `recent` (at most 8, newest
 first), `narrowPx`.
 
@@ -264,7 +290,8 @@ lands 1:1 on the screen.
   the page that opened it.
 - `children.mjs`: out-of-process iframes and dedicated workers attach paused, get the user agent
   override and the same auto-attach, then resume.
-- `inject.mjs`: the `<select>` hook and the expression that applies an option.
+- `inject.mjs`: the hooks every document gets (the `<select>` one, the clipboard one, the
+  right-click one), the parsers of what they send, and the expression that applies an option.
 - `frames.mjs`: frame files `<tag>-<n>.jpg|png` in `.frames/` (mode 600), the newest 16 per page,
   a new name every frame; image size from the JPEG or PNG header; the echo filter; the slow gate.
 - `downloads.mjs`, `health.mjs`, `harden.mjs`, `paths.mjs`, `pipe.mjs`, `errors.mjs`.
@@ -283,7 +310,10 @@ Viewport clamped to 100..4096 CSS px, `dpr` 1..4. Modifiers: Alt 1, Ctrl 2, Cmd 
 (only for the tab a connection shows): `frame {tab, path, seq, w, h, sy, still}` (`path` under
 `mods/web/.frames`), `state {tab, url, title, loading, canBack, canForward, maxY, popup}`, `dialog
 {tab, type, message, defaultPrompt}`, `select {tab, token, options, selected, rect}`, `filechooser
-{tab, token, multiple}`, `download {name, path, state}`, `chrome {state, reason?, code?}`.
+{tab, token, multiple}`, `clip {tab, text}` (a page's own copy, at most 1 MiB of UTF-8), `menu {tab,
+token, link, image, selection, editable}` (a right-click: http(s) addresses of at most 4096 chars or
+null, the selection cut to 4096 chars or null), `download {name, path, state}`, `chrome {state,
+reason?, code?}`.
 
 **CDP calls that matter:**
 
@@ -292,9 +322,10 @@ Viewport clamped to 100..4096 CSS px, `dpr` 1..4. Modifiers: Alt 1, Ctrl 2, Cmd 
   `canAccessOpener` is true is adopted as its login popup; anything else gets
   `Runtime.runIfWaitingForDebugger`.
 - Open: `Target.createTarget {url: "about:blank"}`, `Target.attachToTarget {flatten: true}`; then
-  `Page.enable`, `Runtime.enable`, `Runtime.addBinding {name: "__herdrWebSelect"}`,
-  `Page.addScriptToEvaluateOnNewDocument` (the select hook), `Page.setInterceptFileChooserDialog
-  {enabled: true}`; the user agent probe (`Page.navigate` to `chrome://version/`, then
+  `Page.enable`, `Runtime.enable`, `Runtime.addBinding {name}` for `__herdrWebSelect`,
+  `__herdrWebClip` and `__herdrWebMenu`, `Page.addScriptToEvaluateOnNewDocument` (the select, clip
+  and menu hooks), `Page.setInterceptFileChooserDialog {enabled: true}`; the user agent probe
+  (`Page.navigate` to `chrome://version/`, then
   `navigator.userAgentData.getHighEntropyValues([...])`), `Network.setUserAgentOverride {userAgent,
   userAgentMetadata}` with `HeadlessChrome` replaced by `Chrome` and the brand by `Google Chrome`;
   `WebAuthn.enable {enableUI: false}`; `Target.setAutoAttach {autoAttach: true,
@@ -319,8 +350,9 @@ Viewport clamped to 100..4096 CSS px, `dpr` 1..4. Modifiers: Alt 1, Ctrl 2, Cmd 
   document.title]` (range 0 when the root's `overflow-y` is hidden or clip), again at most every
   500 ms while the wheel turns.
 - Asks: `Page.javascriptDialogOpening` → `Page.handleJavaScriptDialog {accept, promptText}` on the
-  session that raised it; `Runtime.bindingCalled` → `Runtime.evaluate` of the apply expression in
-  that `contextId`; `Page.fileChooserOpened` → `DOM.setFileInputFiles {files, backendNodeId}`.
+  session that raised it; `Runtime.bindingCalled` of the select hook → `Runtime.evaluate` of the
+  apply expression in that `contextId`, of the clip and menu hooks → a `clip` or `menu` event;
+  `Page.fileChooserOpened` → `DOM.setFileInputFiles {files, backendNodeId}`.
 - Downloads: `Browser.setDownloadBehavior {behavior: "allowAndName", downloadPath:
   <state>/downloads, eventsEnabled: true}`, `Browser.downloadWillBegin`, `Browser.downloadProgress`;
   the file moves to `~/Downloads` by hard link (or an exclusive copy across volumes), never over an
@@ -386,6 +418,20 @@ Viewport clamped to 100..4096 CSS px, `dpr` 1..4. Modifiers: Alt 1, Ctrl 2, Cmd 
   `mousedown` on a single-choice select and calls the binding. Open a list only within 1 s of a
   press the panel sent; a page script calling the binding gets index -1. Not in cross-site iframes.
 - **File choosers** are intercepted only on the page's own session: not in cross-site iframes.
+- **The clipboard.** Headless Chrome's clipboard is its own: `writeText`, `write` and
+  `execCommand("copy")` succeed and the Mac's never gets the text. The clip hook wraps
+  `Clipboard.prototype.writeText` and `write` (reporting once Chrome's promise resolves, and handing
+  the page Chrome's own promise) and listens for trusted `copy` and `cut` on window. The mod writes
+  the Mac's clipboard only within 5 s of a press or key down it sent that page: a page script can
+  call the binding by itself. Never log the text, not even a bad payload's.
+- **The context menu.** Headless Chrome has none, but the page gets a trusted `contextmenu`. A
+  window listener added at document start runs after the page's element and document listeners,
+  and before the window listeners the page adds: read `defaultPrevented` again once dispatch is
+  over (a 0 ms timer), and say nothing when the page took the event. The same goes for `copy`,
+  whose data Chrome locks after dispatch: the hook reads it during, and a copy a later listener
+  took over reports nothing. Place the menu at the press the panel sent, never where the hook says:
+  its coordinates are wrong inside iframes. Open it only within 1 s of a right press. Copy buttons
+  and the menu don't work in cross-site iframes or login popups, which get no hooks.
 - **Cookies.** Copy with SQLite's online backup from a read-only open, never a file copy. Never
   overwrite the copy under a running Chrome: refresh restarts Chrome and the start copies. Open the
   previous copy read-write to read the Google rows, so SQLite rolls back a hot journal. Chrome's
@@ -413,7 +459,8 @@ Viewport clamped to 100..4096 CSS px, `dpr` 1..4. Modifiers: Alt 1, Ctrl 2, Cmd 
   screen-scale change restarts Chrome. Start Chrome with the first shown viewport's `dpr`: a `nav`
   before the first `show` would start it at 1 and cost a restart.
 - **Limits:** 6 live pages, 30 min, a 60 s sweep; 16 frame files per page; select lists 500
-  options of 200 chars; dialog text 4000 chars; 50 profiles; requests 262144 bytes; 32 pending
+  options of 200 chars; dialog text 4000 chars; a page's copy 1 MiB of UTF-8 (Herdr's own OSC 52
+  cap); menu addresses and selection 4096 chars; 50 profiles; requests 262144 bytes; 32 pending
   select or chooser tokens per page.
 - **Assumes** macOS on Apple Silicon, Chrome and Herdr in `/Applications`, Node 22.18+ on 22.x or
   24.2+ as `node` on the login shell's PATH (`import.meta.main`, `node:sqlite` `backup()`), and a
@@ -430,6 +477,8 @@ Viewport clamped to 100..4096 CSS px, `dpr` 1..4. Modifiers: Alt 1, Ctrl 2, Cmd 
   same address and scroll.
 - Typing works, with accents from dead keys (´ then e gives é); Cmd+C and Cmd+V copy and paste; a
   `<select>` picks through the list; `alert`, `confirm` and `prompt` answer through the dialog.
+- GitHub's copy button next to a clone URL puts the URL on the Mac's clipboard. A right-click on a
+  link opens the menu under the pointer; `Copy link address` copies it and `Open link` loads it.
 - A "Sign in with Google" popup on a third-party site shows in place with the `Login window` strip,
   and the page comes back signed in.
 - A download lands in `~/Downloads` with a notification and the `Show in Finder` strip.
