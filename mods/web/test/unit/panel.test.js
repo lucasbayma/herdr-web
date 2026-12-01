@@ -799,6 +799,48 @@ test("pressedAt: when this panel last sent a press to a tab (a select list opens
   assert.equal(panel.pressedAt("t1"), clock.now - 500);
 });
 
+test("activatedAt: when this panel last sent the tab a mouse press or a key down (a page's copy reaches the clipboard only then)", async () => {
+  const { panel, clock } = await connected({ answer: PAGE });
+  const press = { tab: "t1", type: "mousePressed", x: 1, y: 2, button: "left", buttons: 1, clickCount: 1 };
+  assert.equal(panel.activatedAt("t1"), null);
+  panel.input("mouse", { ...press, type: "mouseMoved", button: "none", buttons: 0 });
+  panel.input("mouse", { ...press, type: "mouseReleased" });
+  panel.input("wheel", { tab: "t1", x: 1, y: 2, dx: 0, dy: 10 });
+  panel.input("key", { tab: "t1", type: "keyUp", key: "a" });
+  panel.input("text", { tab: "t1", text: "pasted" });
+  assert.equal(panel.activatedAt("t1"), null);
+  panel.input("mouse", press);
+  assert.equal(panel.activatedAt("t1"), clock.now);
+  clock.now += 100;
+  panel.input("key", { tab: "t1", type: "keyDown", key: "a" });
+  assert.equal(panel.activatedAt("t1"), clock.now);
+  clock.now += 100;
+  panel.input("key", { tab: "t1", type: "rawKeyDown", key: "Enter" });
+  assert.equal(panel.activatedAt("t1"), clock.now);
+  clock.now += 100;
+  panel.input("mouse", { ...press, type: "mouseMoved", button: "none", buttons: 0 });
+  assert.equal(panel.activatedAt("t1"), clock.now - 100);
+  // Not the input tab: not sent, so no activation there.
+  panel.input("key", { tab: "t2", type: "keyDown", key: "a" });
+  assert.equal(panel.activatedAt("t2"), null);
+  // The select guard stays the last mouse press.
+  assert.equal(panel.pressedAt("t1"), clock.now - 300);
+});
+
+test("lastPress: the last press's tab, time, button and page point (where the right-click menu opens)", async () => {
+  const { panel, clock } = await connected({ answer: PAGE });
+  assert.equal(panel.lastPress("t1"), null);
+  panel.input("mouse", { tab: "t1", type: "mousePressed", x: 30.5, y: 40, button: "right", buttons: 2, clickCount: 1 });
+  assert.deepEqual(panel.lastPress("t1"), { at: clock.now, button: "right", x: 30.5, y: 40 });
+  assert.equal(panel.lastPress("t2"), null);
+  clock.now += 10;
+  panel.input("mouse", { tab: "t1", type: "mouseReleased", x: 31, y: 41, button: "right", buttons: 0, clickCount: 1 });
+  panel.input("key", { tab: "t1", type: "keyDown", key: "a" });
+  assert.equal(panel.lastPress("t1").button, "right");
+  panel.input("mouse", { tab: "t1", type: "mousePressed", x: 5, y: 6, button: "left", buttons: 1, clickCount: 1 });
+  assert.deepEqual(panel.lastPress("t1"), { at: clock.now, button: "left", x: 5, y: 6 });
+});
+
 test("focus: the page area holding the keyboard is sent once per change, and again on a new connection", async () => {
   const { panel, client } = await connected();
   panel.setFocus(true);

@@ -17,6 +17,7 @@ import { defaultClient } from "./lib/runtime.js";
 import { PageInput } from "./lib/input.js";
 import { heldByHerdr } from "./lib/keys.js";
 import { Asks } from "./lib/reply.js";
+import { clipText } from "./lib/clip.js";
 import { STRIP_MS, downloadNotice, revealable, chromeUrl, storedPx, profileMenu, profileActions } from "./lib/extras.js";
 import { widthToggle } from "./lib/width.js";
 import { bar } from "./ui/bar.js";
@@ -226,7 +227,7 @@ export default class Web extends View {
 
   // --- the page's asks, downloads and the bar's extras ---
 
-  // The daemon events the panel does not keep: dialog, select, filechooser and download.
+  // The daemon events the panel does not keep: dialog, select, filechooser, clip and download.
   extra(ev, cx) {
     switch (ev?.ev) {
       case "dialog":
@@ -242,6 +243,13 @@ export default class Web extends View {
       case "filechooser":
         cx.spawn(async () => this.asks.files(ev, (o) => pickFiles(o)));
         break;
+      case "clip": {
+        // A page's own copy (a copy button): to the Mac's clipboard only right after the person
+        // pressed or typed on that page (lib/clip.js); otherwise dropped. Its text is never logged.
+        const text = clipText(ev, { inputTab: this.panel.inputTab, activatedAt: this.panel.activatedAt(ev.tab), now: Date.now() });
+        if (text !== null) cx.write_to_clipboard(text);
+        break;
+      }
       case "download":
         this.downloaded(ev, cx);
         break;

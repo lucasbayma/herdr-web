@@ -21,6 +21,8 @@ const BLANK = { url: "", title: "", loading: false, canBack: false, canForward: 
 
 export const isHttp = (url) => typeof url === "string" && /^https?:\/\//i.test(url);
 const isSet = (s) => typeof s === "string" && s !== "";
+// What makes the person's act on the page, as Chrome's user activation counts it: a press or a key.
+const activates = (op, args) => (op === "mouse" && args.type === "mousePressed") || (op === "key" && (args.type === "keyDown" || args.type === "rawKeyDown"));
 
 // shared("web.nav") -> the link to open, or null: newer than the last one handled, and young.
 export function pendingNav(nav, handledSeq, now) {
@@ -135,7 +137,8 @@ export class Panel {
     this.link = null; // the pending web.nav
     this.queue = []; // user ops ({op, args: {tab, url?}}), page answers and refresh, in order
     this.forgets = new Set(); // closed tabs, forgotten once connected
-    this.press = null; // {tab, at}: the last mousePressed this panel sent
+    this.press = null; // {tab, at, button, x, y}: the last mousePressed this panel sent (x, y: CSS px in the page)
+    this.activation = null; // {tab, at}: the last press or key down this panel sent
     // This connection.
     this.conn = null; // {hello, profiled, profile} from `connected` until `disconnected`
     this.sent = null;
@@ -180,13 +183,28 @@ export class Panel {
   input(op, args) {
     if (!this.client || !args?.tab || args.tab !== this.inputTab) return;
     this.client.send(op, args);
-    if (op === "mouse" && args.type === "mousePressed") this.press = { tab: args.tab, at: this.now() };
+    const at = this.now();
+    if (op === "mouse" && args.type === "mousePressed") this.press = { tab: args.tab, at, button: args.button, x: args.x, y: args.y };
+    if (activates(op, args)) this.activation = { tab: args.tab, at };
   }
 
   // When this panel last sent a press to `tab` (now() ms), or null: a select list opens only right
   // after one.
   pressedAt(tab) {
     return this.press && this.press.tab === tab ? this.press.at : null;
+  }
+
+  // The last press this panel sent to `tab`: {at, button, x, y}, or null. The right-click menu
+  // opens only right after a right one, at its point.
+  lastPress(tab) {
+    const p = this.press;
+    return p && p.tab === tab ? { at: p.at, button: p.button, x: p.x, y: p.y } : null;
+  }
+
+  // When this panel last sent `tab` a press or a key down (now() ms), or null: a page's own copy
+  // reaches the clipboard only right after one.
+  activatedAt(tab) {
+    return this.activation && this.activation.tab === tab ? this.activation.at : null;
   }
 
   // Page input with a reply (one move or wheel in flight, copy), only for inputTab: never the
