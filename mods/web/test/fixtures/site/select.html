@@ -1,0 +1,8 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>select</title>
+<style>body { margin: 0; } #s { display: block; width: 200px; height: 30px; margin: 20px; }</style>
+<select id="s"><option value="A">A</option><option value="B">B</option><option value="C">C</option></select>
+<script>
+  document.querySelector("#s").addEventListener("change", (e) => { document.title = "change:" + e.target.value; });
+</script>

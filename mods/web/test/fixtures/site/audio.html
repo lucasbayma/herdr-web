@@ -1,0 +1,11 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>audio</title>
+<style>body { margin: 0; } #play { position: fixed; left: 0; top: 0; width: 200px; height: 50px; }</style>
+<button id="play">play</button>
+<audio id="tone" src="/tone.wav" loop></audio>
+<script>
+  const tone = document.querySelector("#tone");
+  tone.addEventListener("playing", () => { document.title = "playing"; });
+  document.querySelector("#play").onclick = () => tone.play().catch((e) => { document.title = "play failed: " + e.name; });
+</script>

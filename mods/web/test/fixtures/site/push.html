@@ -1,0 +1,5 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>push</title>
+<style>html, body { margin: 0; }</style>
+<button id="grow" onclick="document.body.append(Object.assign(document.createElement('div'), { style: 'height: 3000px' })); history.pushState({}, '', '/pushed');">grow</button>

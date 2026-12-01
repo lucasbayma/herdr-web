@@ -1,0 +1,13 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>webauthn embed</title>
+<script src="/ua.js"></script>
+<style>body { margin: 0; } iframe { position: fixed; left: 0; top: 200px; width: 300px; height: 200px; border: 0; }</style>
+<body>
+<script>
+  // allow before src and before insertion: the policy is read when the frame navigates.
+  const f = document.createElement("iframe");
+  f.allow = "publickey-credentials-get";
+  f.src = crossSite("/webauthn.html");
+  document.body.append(f);
+</script>

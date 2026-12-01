@@ -1,0 +1,9 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>oopif</title>
+<script src="/ua.js"></script>
+<body>
+<script>
+  report("top");
+  embed(crossSite("/oopif-frame.html?who=frame")).onload = () => { window.frameLoaded = true; };
+</script>

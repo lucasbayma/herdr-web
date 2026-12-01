@@ -1,0 +1,8 @@
+{
+  "mod:web": {
+    "cmd-l": "web.address",
+    "cmd-r": "web.reload",
+    "cmd-[": "web.back",
+    "cmd-]": "web.forward"
+  }
+}

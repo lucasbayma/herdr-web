@@ -1,0 +1,12 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>dialogs</title>
+<style>body { margin: 0; } button { display: block; width: 200px; height: 40px; margin: 10px; }</style>
+<button id="alert">alert</button>
+<button id="confirm">confirm</button>
+<button id="prompt">prompt</button>
+<script>
+  document.querySelector("#alert").onclick = () => { alert("Aviso"); document.title = "alert:done"; };
+  document.querySelector("#confirm").onclick = () => { document.title = "confirm:" + confirm("Continuar?"); };
+  document.querySelector("#prompt").onclick = () => { document.title = "prompt:" + prompt("Nome?", "x"); };
+</script>

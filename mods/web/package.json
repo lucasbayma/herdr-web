@@ -1,0 +1,12 @@
+{
+  "name": "web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test \"test/unit/**/*.test.{js,mjs}\"",
+    "test:integration": "node --test --test-concurrency=1 \"test/integration/**/*.test.{js,mjs}\""
+  },
+  "dependencies": {
+    "ws": "^8.23"
+  }
+}

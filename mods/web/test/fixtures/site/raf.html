@@ -1,0 +1,13 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>raf</title>
+<style>body { margin: 0; } #hit { position: fixed; left: 0; top: 0; width: 200px; height: 50px; } #t { position: fixed; left: 0; top: 100px; width: 200px; }</style>
+<button id="hit">hit</button>
+<input id="t">
+<script>
+  window.rafCount = 0;
+  window.clicks = 0;
+  const loop = () => { window.rafCount++; requestAnimationFrame(loop); };
+  requestAnimationFrame(loop);
+  document.querySelector("#hit").onclick = () => { window.clicks++; };
+</script>

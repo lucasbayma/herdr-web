@@ -1,0 +1,4 @@
+node_modules/
+.frames/
+gpui-kit.d.ts
+jsconfig.json

@@ -1,0 +1,14 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>popup child</title>
+<style>body { margin: 0; } #done { position: fixed; left: 0; top: 0; width: 200px; height: 100px; }</style>
+<button id="done">done</button>
+<script>
+  // ?busy: as an OAuth popup ends, it paints, its renderer is busy for a moment, and it closes itself.
+  const busy = location.search === "?busy";
+  document.querySelector("#done").onclick = () => {
+    if (!busy) return window.close();
+    document.body.style.background = "rgb(20, 120, 200)";
+    setTimeout(() => { const end = performance.now() + 600; while (performance.now() < end); window.close(); }, 60);
+  };
+</script>

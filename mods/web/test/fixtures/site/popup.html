@@ -1,0 +1,11 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>popup</title>
+<style>body { margin: 0; } #open, #blank { position: fixed; left: 0; width: 200px; height: 50px; display: block; background: #ddd; }
+#open { top: 0; } #blank { top: 100px; }</style>
+<button id="open">open</button>
+<a id="blank" target="_blank" href="/b.html">blank</a>
+<script>
+  // popup.html?busy opens popup-child.html?busy.
+  document.querySelector("#open").onclick = () => { window.child = window.open("/popup-child.html" + location.search, "login", "width=400,height=500"); };
+</script>
