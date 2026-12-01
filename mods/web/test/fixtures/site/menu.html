@@ -1,0 +1,15 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>menu</title>
+<style>body { margin: 0; } a, img, input, p, div { display: block; margin: 8px 20px; }</style>
+<a id="link" href="https://example.test/target">a link</a>
+<a id="img-link" href="/b.html"><img id="img" src="/missing.png" width="40" height="40" alt=""></a>
+<input id="field" value="some text">
+<p id="words">plain words</p>
+<div id="own">the page's own menu</div>
+<div id="later">a window listener's menu</div>
+<script>
+  // The page shows its own menu: from the element, and from a window listener added after the hook's.
+  document.getElementById("own").addEventListener("contextmenu", (e) => e.preventDefault());
+  addEventListener("contextmenu", (e) => { if (e.target.id === "later") e.preventDefault(); });
+</script>

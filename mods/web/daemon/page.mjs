@@ -5,7 +5,9 @@ import { WebError } from "./errors.mjs";
 import { childTargets } from "./children.mjs";
 import { popupRouter } from "./popups.mjs";
 import { frontOf } from "./front.mjs";
-import { SELECT_BINDING, SELECT_HOOK, applyOption } from "./inject.mjs";
+import {
+  SELECT_BINDING, SELECT_HOOK, CLIP_BINDING, CLIP_HOOK, MENU_BINDING, MENU_HOOK, applyOption, parseClip, parseMenu,
+} from "./inject.mjs";
 
 const STILL_MS = 150;
 const SIZE_MS = 400; // how long a cast at a stale size is waited out
@@ -18,6 +20,8 @@ const MAX_LABEL = 200;
 const MAX_TOKENS = 32; // select and file chooser tokens kept for answers; the oldest go first
 export const READ_MS = 1000; // a page blocked on a JS dialog never answers Runtime.evaluate: stop waiting
 const passkeyLogged = new WeakSet(); // the logs that said WebAuthn.enable failed: the daemon hands every page one
+// The scripts every document of the page gets, each with its binding (inject.mjs).
+const HOOKS = [[SELECT_BINDING, SELECT_HOOK], [CLIP_BINDING, CLIP_HOOK], [MENU_BINDING, MENU_HOOK]];
 
 const now = () => performance.timeOrigin + performance.now();
 const token = () => crypto.randomBytes(4).toString("hex");
@@ -133,6 +137,7 @@ class Page {
   #chooser = null; // the newest file chooser event, held until shown
   #selects = new Map(); // token -> executionContextId of the page that asked
   #choosers = new Map(); // token -> backendNodeId of the file input
+  #badLogged = new Set(); // the hooks whose bad payload was logged: once per page each
   #state = { url: "", title: "", loading: false, canBack: false, canForward: false, maxY: 0 };
 
   constructor(browser, { tab, targetId, sessionId, frames, log, router }) {
@@ -206,11 +211,11 @@ class Page {
   }
 
   async init() {
-    // First, so the first page the user loads already has the select hook and chooser interception.
+    // First, so the first page the user loads already has the hooks and chooser interception.
     await this.#send("Page.enable");
     await this.#send("Runtime.enable");
-    await this.#send("Runtime.addBinding", { name: SELECT_BINDING });
-    await this.#send("Page.addScriptToEvaluateOnNewDocument", { source: SELECT_HOOK });
+    for (const [name] of HOOKS) await this.#send("Runtime.addBinding", { name });
+    for (const [, source] of HOOKS) await this.#send("Page.addScriptToEvaluateOnNewDocument", { source });
     await this.#send("Page.setInterceptFileChooserDialog", { enabled: true });
     this.#ua = await userAgent((m, p) => this.#send(m, p)).catch((e) => {
       this.#log(`user agent probe failed: ${e.message}`);
@@ -486,6 +491,8 @@ class Page {
   }
 
   #onBinding({ name, payload, executionContextId }) {
+    if (name === CLIP_BINDING) return this.#onClip(payload);
+    if (name === MENU_BINDING) return this.#onMenu(payload);
     if (name !== SELECT_BINDING) return;
     const ev = parseSelect(payload);
     if (!ev) {
@@ -496,6 +503,31 @@ class Page {
     const tk = token();
     remember(this.#selects, tk, executionContextId);
     this.#emit({ ev: "select", tab: this.tab, token: tk, ...ev });
+  }
+
+  // A page's own copy (a copy button, execCommand). Its text is the person's clipboard: never
+  // logged, not even from a bad payload. A page that is not shown is not the one they act on.
+  #onClip(payload) {
+    const clip = parseClip(payload);
+    if (!clip) return this.#badPayload("clip");
+    if (!this.#attached || !this.#emit) return;
+    this.#emit({ ev: "clip", tab: this.tab, text: clip.text });
+  }
+
+  // A right-click the page left to the browser: the mod shows its own menu, if the person just
+  // pressed there. The token names that menu; nothing comes back for it.
+  #onMenu(payload) {
+    const menu = parseMenu(payload);
+    if (!menu) return this.#badPayload("menu");
+    if (!this.#attached || !this.#emit) return;
+    this.#emit({ ev: "menu", tab: this.tab, token: token(), ...menu });
+  }
+
+  // A page can call a hook's binding with anything, as often as it likes: said once per page.
+  #badPayload(what) {
+    if (this.#badLogged.has(what)) return;
+    this.#badLogged.add(what);
+    this.#log(`${what}: ignored a bad payload from the page`);
   }
 
   // A dialog or file chooser that came while the page was not shown goes out now.

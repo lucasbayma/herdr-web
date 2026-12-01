@@ -1,0 +1,59 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>clip</title>
+<style>body { margin: 0; } button { display: block; width: 200px; height: 30px; margin: 6px 20px; }</style>
+<button id="write-text">writeText</button>
+<button id="write-item">write</button>
+<button id="exec">execCommand</button>
+<button id="own">own data</button>
+<button id="late">late window listener</button>
+<button id="fake">script-made event</button>
+<p id="words">some selected words</p>
+<script>
+  const done = (v) => { document.title = v; };
+  const on = (id, fn) => document.getElementById(id).addEventListener("click", fn);
+  on("write-text", () => navigator.clipboard.writeText("from writeText").then(() => done("wrote"), (e) => done("failed:" + e.name)));
+  on("write-item", () => navigator.clipboard.write([new ClipboardItem({
+    "text/html": new Blob(["<b>html</b>"], { type: "text/html" }),
+    "text/plain": new Blob(["from write"], { type: "text/plain" }),
+  })]).then(() => done("wrote item"), (e) => done("failed:" + e.name)));
+  on("exec", () => {
+    const t = document.createElement("textarea");
+    t.value = "from execCommand";
+    document.body.append(t);
+    t.select();
+    done("exec:" + document.execCommand("copy"));
+    t.remove();
+  });
+  // A copy the page fills itself, from a document listener: Chrome copies the page's data.
+  let own = false;
+  document.addEventListener("copy", (e) => {
+    if (!own) return;
+    own = false;
+    e.clipboardData.setData("text/plain", "own data");
+    e.preventDefault();
+  });
+  on("own", () => { own = true; done("own:" + document.execCommand("copy")); });
+  // A window listener added after the hook's takes the copy over: the hook can't see its data.
+  let late = false;
+  addEventListener("copy", (e) => {
+    if (!late) return;
+    late = false;
+    e.clipboardData.setData("text/plain", "late data");
+    e.preventDefault();
+  });
+  on("late", () => {
+    getSelection().selectAllChildren(document.getElementById("words"));
+    late = true;
+    done("late:" + document.execCommand("copy"));
+  });
+  on("fake", () => {
+    getSelection().selectAllChildren(document.getElementById("words"));
+    const e = new ClipboardEvent("copy", { clipboardData: new DataTransfer() });
+    e.clipboardData.setData("text/plain", "fake");
+    e.preventDefault();
+    dispatchEvent(e);
+    dispatchEvent(new ClipboardEvent("cut"));
+    done("fake");
+  });
+</script>
