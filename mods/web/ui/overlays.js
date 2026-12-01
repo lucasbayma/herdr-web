@@ -1,11 +1,11 @@
-// The overlay copies of this mod (props().role): a page's JS dialog, a <select>'s list. They
-// never talk to the daemon and start no loops: they read props() and answer through shared state
-// (web.reply), which the panel copy takes (lib/reply.js, lib/panel.js). main.js builds one for its
-// role and hands it render and close.
+// The overlay copies of this mod (props().role): a page's JS dialog, a <select>'s list, the
+// right-click menu. They never talk to the daemon and start no loops: they read props() and answer
+// through shared state (web.reply), which the panel copy takes (lib/reply.js, lib/panel.js).
+// main.js builds one for its role and hands it render and close.
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { props, closeOverlay, shared, setShared, theme, checking } from "herdr";
-import { ROW, MAX_OPTIONS, newReply, clampSelected, nextEnabled, dialogChoices } from "../lib/reply.js";
+import { ROW, SEPARATOR_H, MAX_OPTIONS, newReply, clampSelected, nextEnabled, dialogChoices } from "../lib/reply.js";
 
 const REPLY = "web.reply";
 
@@ -149,9 +149,63 @@ export class SelectView {
   }
 }
 
+// The right-click menu's rows (lib/menu.js) and separators: disabled rows dimmed and unclickable.
+// No row has the keyboard until ↑ or ↓, as in a native menu. A click (or Enter) picks; Esc closes.
+// The pick is the row's index: the panel copy runs its action.
+export class MenuView {
+  constructor(cx) {
+    this.items = Array.isArray(p().items) ? p().items : [];
+    this.stops = this.items.map((i) => ({ disabled: Boolean(i?.separator || i?.disabled) })); // what ↑ and ↓ skip
+    this.at = -1;
+    this.done = false;
+    this.handle = cx.focus_handle();
+    this.handle.focus();
+  }
+
+  pick(i) {
+    if (this.done || this.stops[i]?.disabled !== false) return;
+    this.done = true;
+    reply("menu", { tab: p().tab, token: p().token, index: i });
+    shut();
+  }
+
+  key(e, cx) {
+    if (e.key === "down" || e.key === "up") {
+      const step = e.key === "down" ? 1 : -1;
+      const from = this.at >= 0 ? this.at : step > 0 ? -1 : this.items.length;
+      const next = nextEnabled(this.stops, from, step);
+      if (next >= 0) this.at = next;
+    } else if (e.key === "enter") {
+      this.pick(this.at);
+    } else if (e.key === "escape") {
+      shut();
+    } else {
+      return;
+    }
+    cx.stop_propagation();
+    cx.notify();
+  }
+
+  close() {}
+
+  render() {
+    const t = theme();
+    return v_flex().id("web-menu").track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx))
+      .size_full().min_h(0).p(4).bg(t.popover).text_color(t.foreground).text_size(12.5)
+      .children(this.items.map((item, i) => (item?.separator
+        ? div().flex_none().mx(6).my((SEPARATOR_H - 1) / 2).h(1).bg(t.border)
+        : h_flex().id(`web-menu-${i}`).flex_none().h(ROW).px(8).items_center().rounded(5)
+          .when(i === this.at, (el) => el.bg(t.selected))
+          .when(Boolean(item?.disabled), (el) => el.text_color(t.dim).opacity(0.5))
+          .when(!item?.disabled, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click(() => this.pick(i)))
+          .child(div().flex_1().min_w(0).truncate().child(String(item?.label ?? ""))))));
+  }
+}
+
 // The view for an overlay role, or null for one this mod does not have.
 export function overlayView(role, cx) {
   if (role === "dialog") return new DialogView(cx);
   if (role === "select") return new SelectView(cx);
+  if (role === "menu") return new MenuView(cx);
   return null;
 }

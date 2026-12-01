@@ -26,9 +26,19 @@ const TABLE = {
   DOWNLOAD_DONE: "Download complete",
   DOWNLOAD_FAILED: "Download failed",
   SHOW_IN_FINDER: "Show in Finder",
+  MENU_OPEN_LINK: "Open link",
+  MENU_OPEN_LINK_CHROME: "Open link in Chrome",
+  MENU_COPY_LINK: "Copy link address",
+  MENU_COPY_IMAGE: "Copy image address",
+  MENU_CUT: "Cut",
+  MENU_COPY: "Copy",
+  MENU_PASTE: "Paste",
+  MENU_BACK: "Back",
+  MENU_FORWARD: "Forward",
+  MENU_RELOAD: "Reload",
 };
 test("every contract text, exactly", () => {
-  assert.equal(Object.keys(TABLE).length, 24);
+  assert.equal(Object.keys(TABLE).length, 34);
   for (const [name, text] of Object.entries(TABLE)) assert.equal(c[name], text, name);
 });
 test("copy", () => {
@@ -38,6 +48,6 @@ test("copy", () => {
   assert.equal(c.OK, "OK");
   assert.equal(c.CANCEL, "Cancel");
   assert.equal(c.strip("a.pdf"), "↓ a.pdf");
-  assert.equal(Object.keys(c).length, 25);
+  assert.equal(Object.keys(c).length, 35);
   for (const v of Object.values(c)) assert.ok(typeof v === "string" || typeof v === "function");
 });

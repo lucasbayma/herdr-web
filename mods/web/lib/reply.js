@@ -1,16 +1,20 @@
 // Page asks and their answers, apart from Herdr. The panel copy opens a dialog for a page's JS
-// dialog and a popup list for a <select> (both copies of this mod, ui/overlays.js), and the
-// system file picker for a file chooser. The overlay copies answer through shared("web.reply"),
-// which the panel reads in render and takes once per seq (takeReply). Asks keeps what is open, so
-// only the answer to the overlay showing now reaches the daemon. Imports nothing from herdr or gpui.
+// dialog, a popup list for a <select> and a popup menu for a right-click (copies of this mod,
+// ui/overlays.js), and the system file picker for a file chooser. The overlay copies answer
+// through shared("web.reply"), which the panel reads in render and takes once per seq
+// (takeReply). Asks keeps what is open, so only the answer to the overlay showing now reaches the
+// daemon, or, for the menu, the panel copy. Imports nothing from herdr or gpui.
 import { DIALOG_TITLE, LEAVE_TITLE, OK, CANCEL, LEAVE, STAY } from "../ui/copy.js";
+import { menuItems } from "./menu.js";
 
 export const MAX_OPTIONS = 500; // the daemon's caps, again: the page wrote these
 export const MAX_LABEL = 200;
 export const MAX_MESSAGE = 4000; // a page dialog's text, as rendered
-export const ROW = 26; // a select option's row, px
+export const ROW = 26; // a select option's row, and a menu row, px
+export const SEPARATOR_H = 9; // a menu separator: a 1 px line, 4 px above and below
+export const MENU_W = 200;
 export const REOPEN_MS = 2000; // a replay of the open dialog this long after it opened opens it again
-export const PRESS_MS = 1000; // a select list opens only this soon after a press this panel sent
+export const PRESS_MS = 1000; // a select list or the menu opens only this soon after a press this panel sent
 export const DIALOG_BURST = 3; // a tab's dialogs this close together (BURST_MS)...
 export const BURST_MS = 5000;
 export const QUIET_MS = 10000; // ...and the next ones are answered Cancel, with no overlay, this long
@@ -66,16 +70,13 @@ export function dialogChoices(type) {
   return { title: DIALOG_TITLE, buttons: [{ label: CANCEL, accept: false }, { label: OK, accept: true }] };
 }
 
-// Where a <select>'s list opens, in window px: under the select at its width (above it when it
-// fits there and not below), inside the page area. rect: CSS px in the page, written by the page;
-// origin: the page area's top left; area: its size (window px, or null when unknown). With no
-// origin yet, at the pointer, which has just clicked the select.
-export function selectPopup({ origin, rect, zoom, area, count }) {
+// Where a popup of width x height (written px) opens, in window px: under `rect` (above it when it
+// fits there and not below), inside the page area. rect: CSS px in the page, maybe written by the
+// page; origin: the page area's top left; area: its size (window px, or null when unknown). With
+// no origin yet, at the pointer, which has just clicked there.
+function placePopup({ origin, rect, zoom, area, width, height }) {
   const z = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
   const r = { x: px(rect?.x), y: px(rect?.y), w: Math.max(0, px(rect?.w)), h: Math.max(0, px(rect?.h)) };
-  const n = clamp(Number.isInteger(count) ? count : 1, 1, MAX_OPTIONS);
-  const width = Math.round(clamp(r.w, MIN_W, MAX_W));
-  const height = Math.min(MAX_H, n * ROW + 2 * PAD);
   if (!isPoint(origin)) return { at: "pointer", width, height };
   const right = area?.width > 0 ? origin.x + area.width : Infinity;
   const bottom = area?.height > 0 ? origin.y + area.height : Infinity;
@@ -85,6 +86,24 @@ export function selectPopup({ origin, rect, zoom, area, count }) {
   const x = clamp(origin.x + r.x * z, origin.x, Math.max(origin.x, right - width * z));
   y = clamp(y, origin.y, Math.max(origin.y, bottom - height * z));
   return { at: { x: Math.max(0, Math.round(x)), y: Math.max(0, Math.round(y)) }, width, height };
+}
+
+// A <select>'s list: under the select, at its width (160 to 420 px), one row per option.
+export function selectPopup({ origin, rect, zoom, area, count }) {
+  const n = clamp(Number.isInteger(count) ? count : 1, 1, MAX_OPTIONS);
+  const width = Math.round(clamp(Math.max(0, px(rect?.w)), MIN_W, MAX_W));
+  const height = Math.min(MAX_H, n * ROW + 2 * PAD);
+  return placePopup({ origin, rect, zoom, area, width, height });
+}
+
+// The right-click menu: at the press's point (CSS px in the page), placed as a select's list is
+// for a zero-size rect there, so it opens under the pointer and stays inside the page area. Not
+// where the page said: its coordinates are wrong inside iframes.
+export function menuPopup({ origin, point, zoom, area, items }) {
+  const list = Array.isArray(items) ? items : [];
+  const separators = list.filter((i) => i?.separator).length;
+  const height = Math.min(MAX_H, (list.length - separators) * ROW + separators * SEPARATOR_H + 2 * PAD);
+  return placePopup({ origin, rect: { x: point?.x, y: point?.y, w: 0, h: 0 }, zoom, area, width: MENU_W, height });
 }
 
 function readOptions(options) {
@@ -109,6 +128,7 @@ export class Asks {
     this.count = 0;
     this.dialogOpen = null; // {tab, type, message, defaultPrompt, token, overlay, at}
     this.selectOpen = null; // {tab, token, options, overlay}
+    this.menuOpen = null; // {tab, token, items, overlay}: items with their actions (lib/menu.js)
     this.picking = null; // the file chooser token whose picker is open
     this.pickedToken = null; // the one answered last
     this.bursts = new Map(); // tab -> {times, quietUntil}: its recent dialogs
@@ -162,16 +182,28 @@ export class Asks {
     }
     const options = readOptions(ev.options);
     if (!options.length) return;
-    const open = this.selectOpen;
-    if (open) {
-      this.selectOpen = null;
-      this.shut(open.overlay);
-    }
+    this.shutPopup();
     const selected = clampSelected(ev.selected, options.length);
     const spot = selectPopup({ ...place, rect: ev.rect, count: options.length });
     const props = { role: "select", tab: ev.tab, token: ev.token, options, selected };
     const overlay = this.open({ mod: "web", kind: "popup", ...spot, props });
     this.selectOpen = { tab: ev.tab, token: ev.token, options, overlay };
+  }
+
+  // A right-click the page left to the browser: this mod's menu at the press, only right after a
+  // right press this panel sent to that tab. press: Panel.lastPress ({at, button, x, y}), null for
+  // a tab other than the one on screen. A page script can call the hook's binding by itself: then
+  // nothing opens, and nothing needs an answer (the page waits for none). It replaces an open menu
+  // or list. place: {origin, zoom, area} of the page area; page: its {canBack, canForward}.
+  menu(ev, place, press, page) {
+    if (!isSet(ev?.tab) || !isSet(ev?.token)) return;
+    if (!(press?.button === "right" && Number.isFinite(press.at) && this.now() - press.at <= PRESS_MS)) return;
+    const items = menuItems(ev, page);
+    this.shutPopup();
+    const spot = menuPopup({ ...place, point: { x: press.x, y: press.y }, items });
+    const rows = items.map((i) => (i.separator ? { separator: true } : { label: i.label, disabled: i.disabled }));
+    const overlay = this.open({ mod: "web", kind: "popup", ...spot, props: { role: "menu", tab: ev.tab, token: ev.token, items: rows } });
+    this.menuOpen = { tab: ev.tab, token: ev.token, items, overlay };
   }
 
   // A file chooser: pick(options) -> paths or null (Herdr's pickFiles), then the answer; a cancel
@@ -193,27 +225,36 @@ export class Asks {
     this.answer("files", { tab: ev.tab, token: ev.token, paths: list });
   }
 
-  // From render: shared("web.reply"). A new one answers the dialog or list it names by token, if
-  // that one is still open; anything else is spent.
+  // From render and the window timer: shared("web.reply"). A new one answers the dialog or list it
+  // names by token, if that one is still open; anything else is spent. A pick of the open menu's
+  // row comes back, {tab, action}, for the panel copy to run (it needs that call's cx); else null.
   reply(r) {
     const got = takeReply(r, this.lastSeq);
-    if (!got) return;
+    if (!got) return null;
     this.lastSeq = got.seq;
     if (got.kind === "dialog") {
       const d = this.dialogOpen;
-      if (!d || got.token !== d.token) return;
+      if (!d || got.token !== d.token) return null;
       this.dialogOpen = null;
       const args = { tab: d.tab, accept: got.accept === true };
       if (d.type === "prompt" && args.accept && typeof got.text === "string") args.text = got.text;
       this.answer("dialog", args);
     } else if (got.kind === "select") {
       const s = this.selectOpen;
-      if (!s || got.token !== s.token) return;
+      if (!s || got.token !== s.token) return null;
       const i = got.index;
-      if (!Number.isInteger(i) || i < 0 || i >= s.options.length || s.options[i].disabled) return;
+      if (!Number.isInteger(i) || i < 0 || i >= s.options.length || s.options[i].disabled) return null;
       this.selectOpen = null;
       this.answer("select", { tab: s.tab, token: s.token, index: i });
+    } else if (got.kind === "menu") {
+      const m = this.menuOpen;
+      if (!m || got.token !== m.token || !Number.isInteger(got.index)) return null;
+      const item = m.items[got.index];
+      if (!item || item.separator || item.disabled) return null;
+      this.menuOpen = null;
+      return { tab: m.tab, action: item.action };
     }
+    return null;
   }
 
   // --- inside ---
@@ -235,6 +276,16 @@ export class Asks {
     }
     b.times.push(now);
     return false;
+  }
+
+  // The open list or menu goes: one popup at a time. A list closed so leaves its select as it was.
+  shutPopup() {
+    for (const key of ["selectOpen", "menuOpen"]) {
+      const open = this[key];
+      if (!open) continue;
+      this[key] = null;
+      this.shut(open.overlay);
+    }
   }
 
   shut(id) {

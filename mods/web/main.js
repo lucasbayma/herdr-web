@@ -1,16 +1,17 @@
 // web: a live headless-Chrome page in the side panel, one page per Herdr tab. The daemon
 // (daemon/) renders the visible tab's page as frame files; lib/panel.js decides what to ask it,
 // and ui/ draws the bar and the page area; lib/input.js turns the page area's pointer, wheel and
-// keys into ops; lib/reply.js opens the page's dialogs, select lists and file pickers. This copy
-// is the panel (no props); overlay copies of this mod get props().role (dialog, select)
-// and are only the view ui/overlays.js gives them.
+// keys into ops; lib/reply.js opens the page's dialogs, select lists, file pickers and the
+// right-click menu; lib/clip.js lets a page's own copy reach the clipboard. This copy is the panel
+// (no props); overlay copies of this mod get props().role (dialog, select, menu) and are only the
+// view ui/overlays.js gives them.
 import { View, div } from "gpui-kit";
 import { v_flex, InputState } from "gpui-base";
 import {
   props, checking, nextCommand, exec, settings, theme, shared, setShared, layout, focused, spaces, machines, window, keys,
   openOverlay, closeOverlay, notify, pickFiles, home, run,
 } from "herdr";
-import { Panel, viewport } from "./lib/panel.js";
+import { Panel, viewport, isHttp } from "./lib/panel.js";
 import { find, panelShown, wantedTab } from "./lib/view-state.js";
 import { normalizeUrl } from "./lib/address.js";
 import { defaultClient } from "./lib/runtime.js";
@@ -141,7 +142,7 @@ export default class Web extends View {
     this.active = active;
     this.want();
     this.panel.prune({ spaces: spaces(), machines: machines() }); // closed tabs: here, not on every render
-    this.takeReplies();
+    this.takeReplies(cx);
     // The page can lose the keyboard without this copy rendering. Logged once if it can't be read here.
     try {
       this.syncFocus();
@@ -227,7 +228,7 @@ export default class Web extends View {
 
   // --- the page's asks, downloads and the bar's extras ---
 
-  // The daemon events the panel does not keep: dialog, select, filechooser, clip and download.
+  // The daemon events the panel does not keep: dialog, select, menu, filechooser, clip and download.
   extra(ev, cx) {
     switch (ev?.ev) {
       case "dialog":
@@ -238,6 +239,13 @@ export default class Web extends View {
         // that was just clicked. Any other is answered -1 (lib/reply.js).
         const pressedAt = ev.tab === this.panel.inputTab ? this.panel.pressedAt(ev.tab) : null;
         this.asks.select(ev, { origin: this.origin, zoom: zoom(), area: this.size }, pressedAt);
+        break;
+      }
+      case "menu": {
+        // A right-click the page left to the browser: this mod's menu, at the press, only right
+        // after a right press there (lib/reply.js). Any other is dropped.
+        const press = ev.tab === this.panel.inputTab ? this.panel.lastPress(ev.tab) : null;
+        this.asks.menu(ev, { origin: this.origin, zoom: zoom(), area: this.size }, press, this.panel.page);
         break;
       }
       case "filechooser":
@@ -256,9 +264,27 @@ export default class Web extends View {
     }
   }
 
-  // An overlay's answer (shared web.reply), once: from render and the window timer.
-  takeReplies() {
-    this.asks?.reply(shared("web.reply"));
+  // An overlay's answer (shared web.reply), once: from render and the window timer. A menu pick
+  // runs here, with that call's cx.
+  takeReplies(cx) {
+    const pick = this.asks?.reply(shared("web.reply"));
+    if (!pick) return;
+    try {
+      this.runMenu(pick, cx);
+    } catch (e) {
+      log("menu", e);
+    }
+  }
+
+  // A right-click menu row (lib/menu.js), for the page still on screen. The clipboard and the
+  // spawned work use the cx of the call that took the pick, never a kept one.
+  runMenu({ tab, action }, cx) {
+    if (!action || tab !== this.panel.inputTab) return;
+    if (action.kind === "nav") this.panel.act("nav", action.url);
+    else if (action.kind === "chrome") this.openChrome(action.url, cx);
+    else if (action.kind === "write") cx.write_to_clipboard(action.text);
+    else if (action.kind === "local") this.local(action.local, tab, cx);
+    else if (action.kind === "act") this.panel.act(action.act);
   }
 
   // A notice for every download; a finished one in ~/Downloads also gets the strip for STRIP_MS.
@@ -319,10 +345,15 @@ export default class Web extends View {
     return chromeUrl(p.page, p.tab ? p.tabs[p.tab]?.url : null);
   }
 
-  // ⤴: the page in the person's own Chrome (http(s) only; nothing else ever goes to it).
+  // ⤴: the page in the person's own Chrome.
   openInChrome(cx) {
-    const url = this.chromeUrl;
-    if (!url) return;
+    this.openChrome(this.chromeUrl, cx);
+  }
+
+  // An address in the person's own Chrome (⤴, the menu's "Open link in Chrome"): http(s) only,
+  // nothing else ever goes to it.
+  openChrome(url, cx) {
+    if (!isHttp(url)) return;
     cx.spawn(async () => {
       try {
         const r = await exec("open", ["-a", "Google Chrome", url]);
@@ -435,10 +466,10 @@ export default class Web extends View {
     }
   }
 
-  render() {
+  render(cx) {
     if (this.role) return this.overlay ? this.overlay.render() : div();
     this.want();
-    this.takeReplies();
+    this.takeReplies(cx);
     this.syncFocus();
     const t = theme();
     return v_flex().id("web").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13)

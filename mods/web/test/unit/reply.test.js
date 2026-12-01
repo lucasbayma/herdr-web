@@ -1,10 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  MAX_OPTIONS, MAX_LABEL, MAX_MESSAGE, REOPEN_MS, PRESS_MS, DIALOG_BURST, BURST_MS, QUIET_MS,
-  Asks, newReply, takeReply, nextSeq, clampSelected, nextEnabled, selectPopup, dialogChoices,
+  MAX_OPTIONS, MAX_LABEL, MAX_MESSAGE, REOPEN_MS, PRESS_MS, DIALOG_BURST, BURST_MS, QUIET_MS, ROW, MENU_W, SEPARATOR_H,
+  Asks, newReply, takeReply, nextSeq, clampSelected, nextEnabled, selectPopup, menuPopup, dialogChoices,
 } from "../../lib/reply.js";
-import { DIALOG_TITLE, LEAVE_TITLE, OK, CANCEL, LEAVE, STAY } from "../../ui/copy.js";
+import { menuItems } from "../../lib/menu.js";
+import {
+  DIALOG_TITLE, LEAVE_TITLE, OK, CANCEL, LEAVE, STAY, MENU_OPEN_LINK, MENU_OPEN_LINK_CHROME, MENU_COPY_LINK,
+  MENU_BACK, MENU_FORWARD, MENU_RELOAD,
+} from "../../ui/copy.js";
 
 test("a reply is taken once", () => {
   const r = newReply("dialog", { tab: "A", accept: true }, 1000);
@@ -374,4 +378,91 @@ test("a chooser repeated while its picker is open, or just answered, is not aske
   assert.deepEqual(answers, [["files", { tab: "A", token: "f1", paths: ["/tmp/a"] }]]);
   await asks.files({ ev: "filechooser", tab: "", token: "f9" }, pick);
   assert.equal(picks, 1);
+});
+
+// --- the right-click menu ---
+
+const MENU = { ev: "menu", tab: "A", token: "m1", link: "https://a.test/x", image: null, selection: null, editable: false };
+const RIGHT = { at: 5000, button: "right", x: 30, y: 50 }; // the panel's right press, at the harness clock
+const HISTORY = { canBack: true, canForward: false };
+const MENU_H = 6 * ROW + SEPARATOR_H + 8; // 3 link rows and 3 history rows, a separator, the padding
+
+test("menuPopup: at the press's point, as a select's zero-size rect, kept inside the page area", () => {
+  const items = menuItems(MENU, HISTORY);
+  const m = menuPopup({ origin: ORIGIN, point: { x: 30, y: 50 }, zoom: 1, area: AREA, items });
+  assert.deepEqual(m, { at: { x: 830, y: 150 }, width: MENU_W, height: MENU_H });
+  assert.deepEqual(m.at, selectPopup({ origin: ORIGIN, rect: { x: 30, y: 50, w: 0, h: 0 }, zoom: 1, area: AREA, count: 1 }).at);
+  // Near the bottom right: above the pointer, and left of it as far as the area needs.
+  const corner = menuPopup({ origin: ORIGIN, point: { x: 390, y: 590 }, zoom: 1, area: AREA, items });
+  assert.deepEqual(corner.at, { x: ORIGIN.x + AREA.width - MENU_W, y: ORIGIN.y + 590 - MENU_H });
+  // Zoom: the press's CSS point is zoom times further in window px.
+  assert.deepEqual(menuPopup({ origin: ORIGIN, point: { x: 30, y: 50 }, zoom: 2, area: { width: 800, height: 1200 }, items }).at, { x: 860, y: 200 });
+  // No origin yet: at the pointer.
+  assert.equal(menuPopup({ origin: null, point: { x: 1, y: 2 }, zoom: 1, area: AREA, items }).at, "pointer");
+});
+
+test("a menu opens only right after a right press this panel sent to that tab; nothing is ever answered for one", () => {
+  const clock = { now: 5000 };
+  const { asks, opened, answers } = harness({ clock });
+  asks.menu(MENU, PLACE, { ...RIGHT, button: "left" }, HISTORY); // a left press: the page's own business
+  asks.menu(MENU, PLACE, { ...RIGHT, at: clock.now - PRESS_MS - 1 }, HISTORY); // a press too long ago
+  asks.menu(MENU, PLACE, null, HISTORY); // another tab, or no press: a page script calling the binding
+  asks.menu({ ...MENU, tab: "" }, PLACE, RIGHT, HISTORY);
+  asks.menu({ ...MENU, token: "" }, PLACE, RIGHT, HISTORY);
+  assert.deepEqual(opened, []);
+  asks.menu(MENU, PLACE, { ...RIGHT, at: clock.now - PRESS_MS }, HISTORY);
+  assert.equal(opened.length, 1);
+  const { props, ...spec } = opened[0];
+  assert.deepEqual(spec, { mod: "web", kind: "popup", at: { x: 830, y: 150 }, width: MENU_W, height: MENU_H });
+  assert.deepEqual(props, {
+    role: "menu", tab: "A", token: "m1",
+    items: [
+      { label: MENU_OPEN_LINK, disabled: false }, { label: MENU_OPEN_LINK_CHROME, disabled: false },
+      { label: MENU_COPY_LINK, disabled: false }, { separator: true },
+      { label: MENU_BACK, disabled: false }, { label: MENU_FORWARD, disabled: true }, { label: MENU_RELOAD, disabled: false },
+    ],
+  });
+  assert.deepEqual(answers, []);
+});
+
+test("a menu pick is taken once by token and handed back with its action; separators, disabled rows and old tokens give nothing", () => {
+  const { asks } = harness();
+  asks.menu(MENU, PLACE, RIGHT, HISTORY);
+  const pick = (token, index, seq) => asks.reply(newReply("menu", { tab: "A", token, index }, seq));
+  assert.equal(pick("m1", 3, 6000), null); // the separator
+  assert.equal(pick("m1", 5, 6001), null); // Forward, disabled
+  assert.equal(pick("m1", 99, 6002), null);
+  assert.equal(pick("m1", 1.5, 6003), null);
+  assert.equal(pick("other", 0, 6004), null);
+  assert.deepEqual(pick("m1", 2, 6005), { tab: "A", action: { kind: "write", text: "https://a.test/x" } });
+  assert.equal(pick("m1", 0, 6006), null); // taken
+  // The reply already taken (same seq) gives nothing either.
+  asks.menu({ ...MENU, token: "m2" }, PLACE, RIGHT, HISTORY);
+  assert.equal(asks.reply(newReply("menu", { tab: "A", token: "m2", index: 0 }, 6006)), null);
+  assert.deepEqual(asks.reply(newReply("menu", { tab: "A", token: "m2", index: 6 }, 6007)), { tab: "A", action: { kind: "act", act: "reload" } });
+});
+
+test("a dialog, select or file reply hands nothing back to run", () => {
+  const { asks } = harness();
+  asks.dialog(DIALOG);
+  asks.select(SELECT, PLACE, PRESSED);
+  assert.equal(asks.reply(newReply("dialog", { tab: "A", token: "nope", accept: true }, 6000)), null);
+  assert.equal(asks.reply(newReply("select", { tab: "A", token: "s1", index: 0 }, 6001)), null);
+});
+
+test("one popup at a time: a newer menu replaces the open one, a select's list replaces a menu and the reverse", () => {
+  const { asks, opened, closed, answers } = harness();
+  asks.menu(MENU, PLACE, RIGHT, HISTORY); // o1
+  asks.menu({ ...MENU, token: "m2" }, PLACE, RIGHT, HISTORY); // o2 replaces o1
+  assert.deepEqual(closed, ["o1"]);
+  assert.equal(asks.reply(newReply("menu", { tab: "A", token: "m1", index: 0 }, 6000)), null);
+  asks.select(SELECT, PLACE, PRESSED); // o3 replaces the menu
+  assert.deepEqual(closed, ["o1", "o2"]);
+  assert.equal(asks.reply(newReply("menu", { tab: "A", token: "m2", index: 0 }, 6001)), null);
+  asks.menu({ ...MENU, token: "m3" }, PLACE, RIGHT, HISTORY); // o4 replaces the list, which leaves its select as it was
+  assert.deepEqual(closed, ["o1", "o2", "o3"]);
+  asks.reply(newReply("select", { tab: "A", token: "s1", index: 0 }, 6002));
+  assert.deepEqual(answers, []);
+  assert.equal(opened.length, 4);
+  assert.deepEqual(asks.reply(newReply("menu", { tab: "A", token: "m3", index: 0 }, 6003)), { tab: "A", action: { kind: "nav", url: "https://a.test/x" } });
 });
